@@ -1,5 +1,7 @@
-import { Camera, CheckCircle2, ScanFace, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Camera, CheckCircle2, CreditCard, RotateCcw, ScanFace, Sparkles } from 'lucide-react';
 import { Button } from '../components/Button';
+import { CameraCapture } from './CameraCapture';
 
 export { DEMO_MODE } from '../lib/format';
 import { DEMO_MODE } from '../lib/format';
@@ -43,10 +45,10 @@ function sampleImage(label: string, name: string) {
 export type SlotKey = 'front' | 'back' | 'selfie';
 export type IdentityImages = Partial<Record<SlotKey, { fileName: string; dataUrl?: string }>>;
 
-const SLOTS: { key: SlotKey; label: string; capture: 'user' | 'environment' }[] = [
-  { key: 'front', label: 'MyKad front', capture: 'environment' },
-  { key: 'back', label: 'MyKad back', capture: 'environment' },
-  { key: 'selfie', label: 'Selfie (liveness)', capture: 'user' },
+const SLOTS: { key: SlotKey; label: string; hint: string }[] = [
+  { key: 'front', label: 'MyKad front', hint: 'Rear camera' },
+  { key: 'back', label: 'MyKad back', hint: 'Turn the card over' },
+  { key: 'selfie', label: 'Selfie (liveness)', hint: 'Look, blink, smile' },
 ];
 
 export const identityComplete = (images: IdentityImages) => SLOTS.every((s) => images[s.key]?.fileName);
@@ -73,11 +75,18 @@ export function IdentityCapture({
   };
 
   const complete = identityComplete(images);
+  const [open, setOpen] = useState<SlotKey | null>(null);
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'owner';
+  const openSlot = SLOTS.find((s) => s.key === open);
+  const done = SLOTS.filter((s) => images[s.key]?.fileName).length;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-14 font-medium text-ink">Identity verification</p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-14 font-medium text-ink">Identity verification</p>
+          <p className="text-12 text-muted">{done} of 3 photos · takes about a minute</p>
+        </div>
         {DEMO_MODE && !complete && (
           <Button variant="secondary" size="sm" onClick={fillSample}>
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -85,60 +94,82 @@ export function IdentityCapture({
           </Button>
         )}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {SLOTS.map((slot) => {
+      <ol className="space-y-2.5">
+        {SLOTS.map((slot, i) => {
           const img = images[slot.key];
+          const Icon = slot.key === 'selfie' ? ScanFace : CreditCard;
           return (
-            <div key={slot.key} className="rounded-xl border border-line bg-bg/40 p-3 space-y-2">
-              <span className="text-12 font-medium text-ink block">
-                {slot.label} <span className="text-danger">*</span>
-              </span>
-              {img?.fileName ? (
-                <div className="space-y-2">
-                  {img.dataUrl && (
-                    <img src={img.dataUrl} alt={`${slot.label} for ${name}`} className="h-20 w-full rounded-lg object-cover" />
-                  )}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 min-w-0 text-12 text-ink">
-                      <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
-                      <span className="truncate">{img.fileName}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => set(slot.key)}
-                      aria-label={`Remove ${slot.label} for ${name}`}
-                      className="p-1.5 text-muted hover:text-danger"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-surface px-3 text-12 font-medium text-primary hover:border-primary">
-                  {slot.key === 'selfie' ? (
-                    <ScanFace className="h-4 w-4" aria-hidden="true" />
+            <li key={slot.key}>
+              <button
+                type="button"
+                onClick={() => setOpen(slot.key)}
+                aria-label={`${img?.fileName ? 'Retake' : 'Take'} ${slot.label} for ${name}`}
+                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors min-h-[72px] ${
+                  img?.fileName ? 'border-success/40 bg-success/5' : 'border-line bg-surface hover:border-primary'
+                }`}
+              >
+                <span
+                  className={`relative flex h-14 shrink-0 items-center justify-center overflow-hidden bg-primary-soft text-primary ${
+                    slot.key === 'selfie' ? 'w-14 rounded-full' : 'w-[72px] rounded-lg'
+                  }`}
+                >
+                  {img?.dataUrl ? (
+                    <img src={img.dataUrl} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <Camera className="h-4 w-4" aria-hidden="true" />
+                    <Icon className="h-6 w-6" aria-hidden="true" />
                   )}
-                  <span>{slot.key === 'selfie' ? 'Take selfie' : 'Take photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture={slot.capture}
-                    aria-label={`${slot.label} for ${name}`}
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (file) set(slot.key, { fileName: file.name, dataUrl: await readFile(file) });
-                    }}
-                  />
-                </label>
-              )}
-            </div>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-14 font-semibold text-ink">
+                    {i + 1}. {slot.label.replace(' (liveness)', '')}
+                    <span className="text-danger" aria-hidden="true">&nbsp;*</span>
+                  </span>
+                  <span className="flex items-center gap-1 truncate text-12 text-muted">
+                    {img?.fileName ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" aria-hidden="true" />
+                        <span className="text-success">Captured</span>
+                      </>
+                    ) : (
+                      slot.hint
+                    )}
+                  </span>
+                </span>
+                <span
+                  className={`flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-14 whitespace-nowrap font-medium ${
+                    img?.fileName ? 'text-muted' : 'bg-primary text-white'
+                  }`}
+                >
+                  {img?.fileName ? (
+                    <>
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <span className="hidden sm:inline">Retake</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-4 w-4" aria-hidden="true" /> {slot.key === 'selfie' ? 'Start' : 'Scan'}
+                    </>
+                  )}
+                </span>
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ol>
+      {openSlot && (
+        <CameraCapture
+          mode={openSlot.key === 'selfie' ? 'selfie' : 'card'}
+          title={openSlot.label}
+          onClose={() => setOpen(null)}
+          onCapture={(dataUrl) => {
+            const suffix = openSlot.key === 'selfie' ? 'selfie' : `mykad_${openSlot.key}`;
+            const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
+            const ext = mime === 'image/png' ? 'png' : mime === 'image/svg+xml' ? 'svg' : mime === 'image/webp' ? 'webp' : 'jpg';
+            set(openSlot.key, { fileName: `${slug}_${suffix}.${ext}`, dataUrl });
+            setOpen(null);
+          }}
+        />
+      )}
     </div>
   );
 }
