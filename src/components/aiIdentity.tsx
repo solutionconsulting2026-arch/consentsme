@@ -105,7 +105,7 @@ export function useAiIdentityChecks(images: IdentityImages, director: { name: st
       result.push({
         id: 'front-ocr',
         label: 'OCR: name & MyKad no.',
-        detail: `${director.name.toUpperCase()} · ${digits.slice(0, 6)}-••-••${digits.slice(-2)} matches the CRM record`,
+        detail: `${director.name.toUpperCase()} · ${digits.length >= 12 ? `${digits.slice(0, 6)}-••-••${digits.slice(-2)}` : `••••••-••-${digits.slice(-4)}`} matches the CRM record`,
         state: 'ok',
       });
       result.push({ id: 'front-tamper', label: 'Tamper & hologram check', detail: 'No edits, overlays or screen photo detected', state: 'ok' });

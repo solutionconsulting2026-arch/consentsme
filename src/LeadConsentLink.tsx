@@ -11,6 +11,8 @@ import {
   MAX_FACE_MATCH_ATTEMPTS,
   identityComplete,
   maskMobile,
+  mobileDigits,
+  DEMO_MODE,
   runFaceMatch,
   type IdentityImages,
 } from './components/identity';
@@ -19,20 +21,20 @@ import { formatRM } from './lib/format';
 import { syncToLead, type LeadLink, type LeadSyncResult } from './lib/lead';
 
 type Phase = 'verify' | 'otp' | 'consent' | 'done';
-const NRIC_RE = /^\d{6}-?\d{2}-?\d{4}$/;
 const MOBILE_RE = /^(\+?60|0)1\d{8,9}$/;
 
 /**
- * Business owner consent opened from the CRM with ?leadid=. The owner confirms
- * name, MyKad number and mobile, verifies an OTP, captures MyKad and selfie (AI
+ * Business owner consent opened from the CRM with ?leadid=. The owner verifies
+ * with the last 4 digits of their MyKad and their mobile number (checked against
+ * the values in the link when the CRM sends them), then an OTP, captures MyKad and selfie (AI
  * checks), and consents. MyKad and selfie are attached to the CRM lead, which then
  * moves to its next status unless the link says advance=0.
  */
 export function LeadConsentLink({ link }: { link: LeadLink }) {
   const [phase, setPhase] = useState<Phase>('verify');
   const [name, setName] = useState(link.name);
-  const [nric, setNric] = useState(link.mykad);
-  const [mobile, setMobile] = useState(link.mobile);
+  const [nric4, setNric4] = useState('');
+  const [mobile, setMobile] = useState('');
   const [otpSent, setOtpSent] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [images, setImages] = useState<IdentityImages>({});
@@ -43,14 +45,18 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LeadSyncResult | null>(null);
 
-  const director = { name: name.trim() || 'Business owner', nric: nric.replace(/\D/g, '') };
+  const knownNric = link.mykad.replace(/\D/g, '');
+  const knownMobile = link.mobile.trim() ? mobileDigits(link.mobile) : '';
+  const director = { name: name.trim() || 'Business owner', nric: knownNric.length === 12 ? knownNric : nric4 };
   const ai = useAiIdentityChecks(images, director);
   const ready = identityComplete(images) && ticks.credit && ticks.pdpa && !ai.running && ai.warnings === 0;
 
   const requestOtp = () => {
     if (name.trim().length < 3) return setError('Enter your full name as on MyKad.');
-    if (!NRIC_RE.test(nric.trim())) return setError('Enter your MyKad number, e.g. 850312-14-5582.');
+    if (!/^\d{4}$/.test(nric4)) return setError('Enter the last 4 digits of your MyKad.');
+    if (knownNric.length >= 4 && nric4 !== knownNric.slice(-4)) return setError('Last 4 digits of MyKad do not match our record.');
     if (!MOBILE_RE.test(mobile.replace(/[\s-]/g, ''))) return setError('Enter a Malaysian mobile number, e.g. 012-345 6789.');
+    if (knownMobile && mobileDigits(mobile) !== knownMobile) return setError('This mobile number does not match our record.');
     setError(null);
     setOtpSent(String(100000 + Math.floor(Math.random() * 900000)));
     setPhase('otp');
@@ -77,7 +83,7 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
       });
       const res = await syncToLead(link.leadId, files, {
         advance: link.advance,
-        fields: { directorName: name.trim(), mykadNumber: nric.trim(), ekyc: 'Completed' },
+        fields: { directorName: name.trim(), ...(knownNric.length === 12 ? { mykadNumber: link.mykad } : {}), ekyc: 'Completed' },
       });
       setResult(res);
       setPhase('done');
@@ -158,19 +164,47 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
 
           {phase === 'verify' && (
             <>
-              <p className="text-12 text-muted">Confirm your details as on your MyKad.</p>
-              <Field id="l-name" label="Full name (as on MyKad)">
-                <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} className={inputBaseClass} autoComplete="name" />
-              </Field>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field id="l-nric" label="MyKad number">
-                  <input id="l-nric" value={nric} onChange={(e) => setNric(e.target.value)} className={`${inputBaseClass} tabular-nums`} placeholder="850312-14-5582" inputMode="numeric" />
+              {link.name ? (
+                <p className="text-14 text-ink">
+                  Consent for <span className="font-semibold">{link.name}</span>. Verify it&apos;s you.
+                </p>
+              ) : (
+                <Field id="l-name" label="Full name (as on MyKad)">
+                  <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} className={inputBaseClass} autoComplete="name" />
                 </Field>
-                <Field id="l-mobile" label="Mobile number">
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field id="l-nric" label="Last 4 digits of MyKad">
+                  <input
+                    id="l-nric"
+                    value={nric4}
+                    onChange={(e) => setNric4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className={`${inputBaseClass} tabular-nums tracking-[0.4em]`}
+                    placeholder="••••"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={4}
+                  />
+                </Field>
+                <Field id="l-mobile" label={knownMobile ? `Mobile number (ending ${knownMobile.slice(-4)})` : 'Mobile number'}>
                   <input id="l-mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} className={`${inputBaseClass} tabular-nums`} placeholder="012-345 6789" inputMode="tel" autoComplete="tel" />
                 </Field>
               </div>
-              <Button onClick={requestOtp}>Request OTP</Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button onClick={requestOtp} disabled={nric4.length !== 4 || !mobile.trim()}>Request OTP</Button>
+                {DEMO_MODE && (knownNric || knownMobile) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      if (knownNric) setNric4(knownNric.slice(-4));
+                      if (knownMobile) setMobile(link.mobile);
+                    }}
+                  >
+                    Fill demo details
+                  </Button>
+                )}
+              </div>
             </>
           )}
 
