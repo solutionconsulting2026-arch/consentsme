@@ -33,8 +33,11 @@ export interface LeadLink {
   advance: boolean;
 }
 
-/** Reads ?leadid= (any case; also lead_id, lead, and the typo leaid) and the optional pre-fill values. */
-export function readLeadLink(search = window.location.search, hash = window.location.hash): LeadLink | null {
+/**
+ * Reads ?leadid= and the optional pre-fill values. Without a (numeric) lead ID the
+ * link still opens and works end to end; leadId is then '' and nothing is sent to the CRM.
+ */
+export function readLeadLink(search = window.location.search, hash = window.location.hash): LeadLink {
   const params = new URLSearchParams(search);
   const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
   const get = (re: RegExp) => {
@@ -43,10 +46,9 @@ export function readLeadLink(search = window.location.search, hash = window.loca
     return value;
   };
   const leadId = get(/^(lea?d?_?id|lead)$/i);
-  if (!/^\d+$/.test(leadId)) return null;
   const amount = Number(get(/^amount$/i).replace(/[^\d.]/g, ''));
   return {
-    leadId,
+    leadId: /^\d+$/.test(leadId) ? leadId : '',
     name: get(/^name$/i).slice(0, 80),
     mykad: get(/^(mykad|nric|ic)$/i).slice(0, 14),
     mobile: get(/^(mobile|phone)$/i).slice(0, 16),
@@ -86,6 +88,8 @@ export interface LeadSyncResult {
   failed: { fileName: string; message: string }[];
   statusName?: string;
   statusError?: string;
+  /** True when the link had no lead ID, so nothing was sent to the CRM. */
+  notLinked?: boolean;
 }
 
 /** Attaches the files to the CRM lead, then (unless advance is off) moves the lead to its next status. */
@@ -94,6 +98,7 @@ export async function syncToLead(
   files: LeadFile[],
   opts: { advance: boolean; fields?: Record<string, unknown> }
 ): Promise<LeadSyncResult> {
+  if (!leadId) return { uploaded: files.map((f) => f.fileName), failed: [], notLinked: true };
   const out: LeadSyncResult = { uploaded: [], failed: [] };
   for (const f of files) {
     try {

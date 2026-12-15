@@ -31,7 +31,7 @@ npm run build                # dist/consent
 
 ## Link from the CRM with a lead ID
 
-Like the site visit app, this app opens straight from the CRM with the lead ID in the URL:
+Like the site visit app, this app opens straight from the CRM with the lead ID in the URL. Without a lead ID it still opens and works end to end; nothing is sent to the CRM.
 
 ```
 https://consentsme.vercel.app/?leadid=<LeadId>
