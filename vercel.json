@@ -2,5 +2,22 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/consent/:path*", "destination": "/consent/index.html" }]
+  "rewrites": [
+    {
+      "source": "/consent/:path*",
+      "destination": "/consent/index.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "https://digital-sme-financing.vercel.app/",
+      "permanent": false
+    },
+    {
+      "source": "/consent",
+      "destination": "https://digital-sme-financing.vercel.app/",
+      "permanent": false
+    }
+  ]
 }
