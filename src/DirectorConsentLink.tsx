@@ -1,3 +1,4 @@
+import { AiChecksPanel, ConsentSummary, useAiIdentityChecks } from './components/aiIdentity';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Clock, KeyRound, ScanFace, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
@@ -141,13 +142,16 @@ function ConsentFlow({
     if (phase === 'otp' && otpSent && otp === otpSent) setPhase('consent');
   }, [otp, otpSent, phase]);
 
-  const ready = identityComplete(images) && ticks.credit && ticks.pdpa;
+  const ai = useAiIdentityChecks(images, director);
+  const [faceMatch, setFaceMatch] = useState<number | undefined>();
+  const ready = identityComplete(images) && ticks.credit && ticks.pdpa && !ai.running && ai.warnings === 0;
 
   const giveConsent = async () => {
     setRunning(true);
     setError(null);
     try {
       const score = await runFaceMatch();
+      setFaceMatch(score);
       setAttempts((n) => n + 1);
       const updated = await api.submitConsent(app.ref, director.id, {
         referenceId: consent.referenceId || '',
@@ -263,6 +267,11 @@ function ConsentFlow({
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> OTP verified
           </p>
           <IdentityCapture name={director.name} images={images} onChange={setImages} />
+          <AiChecksPanel checks={ai.checks} faceMatch={faceMatch} />
+          {ai.warnings > 0 && (
+            <p className="text-12 text-warning">Retake the photo flagged above before you continue.</p>
+          )}
+          <ConsentSummary />
           <ConsentTicks values={ticks} onChange={(v) => setTicks((t) => ({ ...t, ...v }))} idPrefix="link" />
           {attempts >= MAX_FACE_MATCH_ATTEMPTS ? (
             <p className="text-14 text-danger">
@@ -272,7 +281,7 @@ function ConsentFlow({
             <div className="flex flex-wrap items-center gap-3">
               <Button loading={running} disabled={!ready} onClick={giveConsent} data-testid="give-consent">
                 <ScanFace className="h-4 w-4" aria-hidden="true" />
-                {running ? 'Matching face to MyKad…' : 'Verify & give consent'}
+                {running ? 'AI face match to MyKad…' : 'Verify & give consent'}
               </Button>
               <span className="text-12 text-muted">
                 Face match attempt {attempts + 1} of {MAX_FACE_MATCH_ATTEMPTS}
