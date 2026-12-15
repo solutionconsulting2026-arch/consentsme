@@ -3,21 +3,8 @@
   "framework": "vite",
   "outputDirectory": "dist",
   "rewrites": [
-    {
-      "source": "/consent/:path*",
-      "destination": "/consent/index.html"
-    }
-  ],
-  "redirects": [
-    {
-      "source": "/",
-      "destination": "https://digital-sme-financing.vercel.app/",
-      "permanent": false
-    },
-    {
-      "source": "/consent",
-      "destination": "https://digital-sme-financing.vercel.app/",
-      "permanent": false
-    }
+    { "source": "/", "destination": "/consent/index.html" },
+    { "source": "/consent", "destination": "/consent/index.html" },
+    { "source": "/consent/:path*", "destination": "/consent/index.html" }
   ]
 }

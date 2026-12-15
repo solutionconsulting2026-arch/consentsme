@@ -28,3 +28,16 @@ npm run build                # dist/consent
 |---|---|
 | `VITE_DEMO_MODE` | `true` shows demo helpers (fill from SMS, sample MyKad) |
 | `VITE_API_BASE` | Empty: demo data of the main app. Set: back-end API (see `API_CONTRACT.md`, section 6, in the main repo) |
+
+## Link from the CRM with a lead ID
+
+Like the site visit app, this app opens straight from the CRM with the lead ID in the URL:
+
+```
+https://consentsme.vercel.app/?leadid=<LeadId>
+```
+
+Optional parameters pre-fill the screen: `name`, `mykad`, `mobile`, `company`, `amount`.
+`advance=0` attaches the files to the lead without moving its status (use it when several business owners each get a link and only the last should move the lead on).
+
+Files are attached to the lead (CRMNEXT document API) and the lead moves to its next status. CRM calls go through the main SME Financing app's `/api/crm` proxy, which holds the CRM credentials and accepts browser calls only from this app's domain. No CRM credentials are kept in this repository or this Vercel project.
