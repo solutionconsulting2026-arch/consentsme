@@ -103,7 +103,7 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
         <dl className="grid grid-cols-2 gap-3 rounded-xl bg-bg p-3.5 text-14">
           <div>
             <dt className="text-12 text-muted">Application</dt>
-            <dd className="font-medium text-ink tabular-nums" data-testid="lead-ref">Lead {link.leadId}</dd>
+            <dd className="font-medium text-ink tabular-nums" data-testid="lead-ref">{link.leadId ? `Lead ${link.leadId}` : 'Online application'}</dd>
           </div>
           {link.company && (
             <div>
@@ -125,7 +125,9 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
           tone={result.failed.length || result.statusError ? 'warning' : 'success'}
           title="Consent received"
           text={
-            result.failed.length || result.statusError
+            result.notLinked
+              ? `Thank you, ${name.trim()}. Your identity is verified and your consent is recorded. You can close this page.`
+              : result.failed.length || result.statusError
               ? `Your consent is recorded. ${result.failed.length ? `${result.failed.length} file(s) could not reach the bank yet. ` : ''}${result.statusError ? 'Your RM will complete the update. ' : ''}`
               : `Thank you, ${name.trim()}. Your MyKad and selfie are with your RM${result.statusName ? ` and your application is now at "${result.statusName}"` : ''}. You can close this page.`
           }
