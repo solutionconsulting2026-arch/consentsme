@@ -37,7 +37,7 @@ Like the site visit app, this app opens straight from the CRM with the lead ID i
 https://consentsme.vercel.app/?leadid=<LeadId>
 ```
 
-Optional parameters pre-fill the screen: `name`, `mykad`, `mobile`, `company`, `amount`.
+The owner verifies with the **last 4 digits of their MyKad and their mobile number**, then an OTP. When the link carries `mykad` and `mobile`, the entries must match them. Optional parameters: `name`, `mykad` (full number, checked against the last 4 digits), `mobile`, `company`, `amount`.
 `advance=0` attaches the files to the lead without moving its status (use it when several business owners each get a link and only the last should move the lead on).
 
 Files are attached to the lead (CRMNEXT document API) and the lead moves to its next status. CRM calls go through the main SME Financing app's `/api/crm` proxy, which holds the CRM credentials and accepts browser calls only from this app's domain. No CRM credentials are kept in this repository or this Vercel project.
