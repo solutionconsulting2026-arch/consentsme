@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, KeyRound, ScanFace, ShieldCheck, UserCheck } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, KeyRound, ScanFace, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
 import { LinkShell } from './components/LinkShell';
 import { Notice } from './components/Notice';
 import { Button } from './components/Button';
@@ -18,23 +18,28 @@ import {
 } from './components/identity';
 import { AiChecksPanel, ConsentSummary, useAiIdentityChecks } from './components/aiIdentity';
 import { formatRM } from './lib/format';
-import { syncToLead, type LeadLink, type LeadSyncResult } from './lib/lead';
+import { PRIMARY_DIRECTOR, syncToLead, type LeadLink, type LeadSyncResult } from './lib/lead';
 
 type Phase = 'verify' | 'otp' | 'consent' | 'done';
 const MOBILE_RE = /^(\+?60|0)1\d{8,9}$/;
 
 /**
- * Business owner consent opened from the CRM with ?leadid=. The owner verifies
- * with the last 4 digits of their MyKad and their mobile number (checked against
- * the values in the link when the CRM sends them), then an OTP, captures MyKad and selfie (AI
- * checks), and consents. MyKad and selfie are attached to the CRM lead, which then
- * moves to its next status unless the link says advance=0.
+ * Business owner consent opened from the CRM with ?leadid=. Name and mobile come
+ * pre-filled (the primary contact director when the link names no one); the owner
+ * confirms with the last 4 digits of their MyKad and an OTP, uploads or scans the
+ * MyKad and takes a selfie (AI checks, OCR), confirms the details read from the
+ * MyKad, and consents.
+ *
+ * MyKad and selfie go to the CRM's DMS; the update then carries the details and
+ * both file IDs (MyKad -> Lea_ex11_19, selfie -> Lea_ex11_22), which maps the
+ * documents to their fields and moves the lead on (unless the link says advance=0).
  */
 export function LeadConsentLink({ link }: { link: LeadLink }) {
   const [phase, setPhase] = useState<Phase>('verify');
   const [name, setName] = useState(link.name);
   const [nric4, setNric4] = useState('');
-  const [mobile, setMobile] = useState('');
+  const [mobile, setMobile] = useState(link.mobile);
+  const [details, setDetails] = useState({ name: '', mykad: '', address: '', email: link.email });
   const [otpSent, setOtpSent] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [images, setImages] = useState<IdentityImages>({});
@@ -47,9 +52,21 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
 
   const knownNric = link.mykad.replace(/\D/g, '');
   const knownMobile = link.mobile.trim() ? mobileDigits(link.mobile) : '';
-  const director = { name: name.trim() || 'Business owner', nric: knownNric.length === 12 ? knownNric : nric4 };
+  const isPrimary = link.name.toLowerCase() === PRIMARY_DIRECTOR.name.toLowerCase();
+  const director = {
+    name: name.trim() || 'Business owner',
+    nric: knownNric.length === 12 ? knownNric : nric4,
+    address: isPrimary ? PRIMARY_DIRECTOR.address : '',
+  };
   const ai = useAiIdentityChecks(images, director);
-  const ready = identityComplete(images) && ticks.credit && ticks.pdpa && !ai.running && ai.warnings === 0;
+
+  // Pre-fill the confirmation card from the MyKad OCR as soon as it is read.
+  useEffect(() => {
+    if (ai.ocr) setDetails((d) => ({ ...d, name: ai.ocr!.name, mykad: ai.ocr!.mykad, address: ai.ocr!.address || d.address }));
+  }, [ai.ocr]);
+
+  const detailsOk = !!ai.ocr && details.name.trim().length >= 3 && details.mykad.replace(/\D/g, '').length === 12;
+  const ready = identityComplete(images) && detailsOk && ticks.credit && ticks.pdpa && !ai.running && ai.warnings === 0;
 
   const requestOtp = () => {
     if (name.trim().length < 3) return setError('Enter your full name as on MyKad.');
@@ -74,16 +91,23 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
       setFaceMatch(score);
       setAttempts((n) => n + 1);
       const base = name.trim().replace(/[^A-Za-z0-9]+/g, '_') || 'Owner';
-      const label = { front: 'MyKad_Front', back: 'MyKad_Back', selfie: 'Selfie' } as const;
+      const label = { front: ['MyKad', 'mykadFileId'], selfie: ['Selfie', 'selfieFileId'] } as const;
       const files = (Object.keys(label) as (keyof typeof label)[]).flatMap((k) => {
         const img = images[k];
         if (!img?.dataUrl) return [];
         const ext = img.fileName.match(/\.[A-Za-z0-9]+$/)?.[0] || '.jpg';
-        return [{ fileName: `${base}_${label[k]}${ext}`, dataUrl: img.dataUrl }];
+        return [{ fileName: `${base}_${label[k][0]}${ext}`, dataUrl: img.dataUrl, field: label[k][1] }];
       });
       const res = await syncToLead(link.leadId, files, {
         advance: link.advance,
-        fields: { directorName: name.trim(), ...(knownNric.length === 12 ? { mykadNumber: link.mykad } : {}), ekyc: 'Completed' },
+        fields: {
+          directorName: details.name.trim(),
+          mykadNumber: details.mykad.trim(),
+          address: details.address.trim(),
+          contactNumber: mobile.trim(),
+          secondaryEmail: details.email.trim(),
+          ekyc: 'Completed',
+        },
       });
       setResult(res);
       setPhase('done');
@@ -106,24 +130,39 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
             <p className="text-12 text-muted">Secure link from your RHB Relationship Manager</p>
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-3 rounded-xl bg-bg p-3.5 text-14">
-          <div>
-            <dt className="text-12 text-muted">Application</dt>
-            <dd className="font-medium text-ink tabular-nums" data-testid="lead-ref">{link.leadId ? `Lead ${link.leadId}` : 'Online application'}</dd>
+        <div className="rounded-xl bg-bg p-3.5 space-y-3" data-testid="application">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-12 text-muted">Application</p>
+              <p className="text-16 font-semibold text-ink">{link.app}</p>
+              <p className="text-14 font-medium text-ink">{link.company}</p>
+            </div>
+            {link.leadId && (
+              <span className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-12 text-muted tabular-nums" data-testid="lead-ref">
+                Ref {link.leadId}
+              </span>
+            )}
           </div>
-          {link.company && (
+          <dl className="grid grid-cols-2 gap-3 text-14">
             <div>
-              <dt className="text-12 text-muted">Company</dt>
-              <dd className="font-medium text-ink">{link.company}</dd>
+              <dt className="text-12 text-muted">Business owner</dt>
+              <dd className="font-medium text-ink">{name.trim() || 'Business owner'}</dd>
+              {link.role && <dd className="text-12 text-muted">{link.role}{isPrimary ? ' · primary contact' : ''}</dd>}
             </div>
-          )}
-          {link.amount && (
-            <div>
-              <dt className="text-12 text-muted">Financing</dt>
-              <dd className="font-medium text-ink tabular-nums">{formatRM(link.amount)}</dd>
-            </div>
-          )}
-        </dl>
+            {link.product && (
+              <div>
+                <dt className="text-12 text-muted">Facility</dt>
+                <dd className="font-medium text-ink">{link.product}</dd>
+              </div>
+            )}
+            {link.amount && (
+              <div>
+                <dt className="text-12 text-muted">Financing</dt>
+                <dd className="font-medium text-ink tabular-nums">{formatRM(link.amount)}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
       </section>
 
       {phase === 'done' && result ? (
@@ -166,7 +205,7 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
             <>
               {link.name ? (
                 <p className="text-14 text-ink">
-                  Consent for <span className="font-semibold">{link.name}</span>. Verify it&apos;s you.
+                  Hi <span className="font-semibold">{link.name}</span>, confirm it&apos;s you with your MyKad and mobile number.
                 </p>
               ) : (
                 <Field id="l-name" label="Full name (as on MyKad)">
@@ -186,13 +225,13 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
                     maxLength={4}
                   />
                 </Field>
-                <Field id="l-mobile" label={knownMobile ? `Mobile number (ending ${knownMobile.slice(-4)})` : 'Mobile number'}>
+                <Field id="l-mobile" label="Mobile number" hint={knownMobile ? 'Pre-filled from your application. The OTP goes here.' : undefined}>
                   <input id="l-mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} className={`${inputBaseClass} tabular-nums`} placeholder="012-345 6789" inputMode="tel" autoComplete="tel" />
                 </Field>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Button onClick={requestOtp} disabled={nric4.length !== 4 || !mobile.trim()}>Request OTP</Button>
-                {DEMO_MODE && (knownNric || knownMobile) && (
+                {DEMO_MODE && knownNric && nric4 !== knownNric.slice(-4) && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -225,6 +264,37 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
               </p>
               <IdentityCapture name={director.name} images={images} onChange={setImages} />
               <AiChecksPanel checks={ai.checks} faceMatch={faceMatch} />
+              {ai.ocr && (
+                <div className="rounded-xl border border-line p-3.5 space-y-3" data-testid="mykad-details">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-14 font-semibold text-ink">
+                      <FileText className="h-4 w-4 text-primary" aria-hidden="true" /> Confirm your details
+                    </p>
+                    <p className="flex items-center gap-1 text-12 text-muted">
+                      <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Read from your MyKad by AI. Correct anything that is wrong.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field id="d-name" label="Full name (as on MyKad)">
+                      <input id="d-name" value={details.name} onChange={(e) => setDetails((d) => ({ ...d, name: e.target.value }))} className={inputBaseClass} autoComplete="off" />
+                    </Field>
+                    <Field id="d-mykad" label="MyKad number">
+                      <input id="d-mykad" value={details.mykad} onChange={(e) => setDetails((d) => ({ ...d, mykad: e.target.value.replace(/[^\d-]/g, '').slice(0, 14) }))} className={`${inputBaseClass} tabular-nums`} inputMode="numeric" autoComplete="off" />
+                    </Field>
+                    <div className="sm:col-span-2">
+                      <Field id="d-address" label="Address (as on MyKad)">
+                        <textarea id="d-address" rows={2} value={details.address} onChange={(e) => setDetails((d) => ({ ...d, address: e.target.value }))} className={`${inputBaseClass} h-auto py-2.5`} />
+                      </Field>
+                    </div>
+                    <Field id="d-mobile" label="Contact number">
+                      <input id="d-mobile" value={mobile} disabled className={`${inputBaseClass} tabular-nums`} />
+                    </Field>
+                    <Field id="d-email" label="Email">
+                      <input id="d-email" type="email" value={details.email} onChange={(e) => setDetails((d) => ({ ...d, email: e.target.value }))} className={inputBaseClass} autoComplete="email" placeholder="name@company.com" />
+                    </Field>
+                  </div>
+                </div>
+              )}
               {ai.warnings > 0 && <p className="text-12 text-warning">Retake the photo flagged above before you continue.</p>}
               <ConsentSummary />
               <ConsentTicks values={ticks} onChange={(v) => setTicks((t) => ({ ...t, ...v }))} idPrefix="lead" />

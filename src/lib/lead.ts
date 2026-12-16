@@ -3,7 +3,9 @@
  *
  *   https://<host>/?leadid=8990
  *
- * Optional parameters pre-fill the screen: name, mykad, mobile, company, amount.
+ * Optional parameters pre-fill the screen: name, mykad, mobile, email, company,
+ * amount, app (application name) and product. Without a name the link is for the
+ * primary contact director of the demo company (Siti Binti Kassim), pre-filled.
  * advance=0 attaches files to the lead without moving its status (for example
  * when several business owners each get a consent link and only the last one
  * should move the lead on).
@@ -28,10 +30,31 @@ export interface LeadLink {
   name: string;
   mykad: string;
   mobile: string;
+  email: string;
   company: string;
+  /** Application name shown in the header, e.g. "SME Online Financing". */
+  app: string;
+  product: string;
+  /** Director's role in the company, e.g. "Managing Director". */
+  role: string;
   amount?: number;
   advance: boolean;
 }
+
+/**
+ * Primary contact director of the demo company (fictional data, same as the main app's
+ * CTOS fixture). Used when the CRM link carries no name.
+ */
+export const PRIMARY_DIRECTOR = {
+  name: 'Siti Binti Kassim',
+  mykad: '850312-10-5482',
+  mobile: '012-345 6782',
+  email: 'siti.kassim@majujaya.com.my',
+  role: 'Managing Director',
+  company: 'MAJU JAYA ENGINEERING SDN. BHD',
+  /** Home address as printed on the (fictional) MyKad. */
+  address: 'No. 8, Jalan Setia 3/2, Taman Setia, 47400 Petaling Jaya, Selangor',
+};
 
 /**
  * Reads ?leadid= and the optional pre-fill values. Without a (numeric) lead ID the
@@ -47,12 +70,20 @@ export function readLeadLink(search = window.location.search, hash = window.loca
   };
   const leadId = get(/^(lea?d?_?id|lead)$/i);
   const amount = Number(get(/^amount$/i).replace(/[^\d.]/g, ''));
+  const name = get(/^name$/i).slice(0, 80);
+  // No name in the link: the consent is for the primary contact director, fully pre-filled.
+  const primary = !name || name.toLowerCase() === PRIMARY_DIRECTOR.name.toLowerCase();
+  const pick = (re: RegExp, max: number, fallback: string) => get(re).slice(0, max) || (primary ? fallback : '');
   return {
     leadId: /^\d+$/.test(leadId) ? leadId : '',
-    name: get(/^name$/i).slice(0, 80),
-    mykad: get(/^(mykad|nric|ic)$/i).slice(0, 14),
-    mobile: get(/^(mobile|phone)$/i).slice(0, 16),
-    company: get(/^company$/i).slice(0, 120),
+    name: name || PRIMARY_DIRECTOR.name,
+    mykad: pick(/^(mykad|nric|ic)$/i, 14, PRIMARY_DIRECTOR.mykad),
+    mobile: pick(/^(mobile|phone)$/i, 16, PRIMARY_DIRECTOR.mobile),
+    email: pick(/^e-?mail$/i, 120, PRIMARY_DIRECTOR.email),
+    company: get(/^company$/i).slice(0, 120) || PRIMARY_DIRECTOR.company,
+    app: get(/^(app|application|appname)$/i).slice(0, 80) || 'SME Online Financing',
+    product: get(/^(product|facility)$/i).slice(0, 80),
+    role: pick(/^role$/i, 40, PRIMARY_DIRECTOR.role),
     amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
     advance: get(/^advance$/i) !== '0',
   };
@@ -81,10 +112,14 @@ export interface LeadFile {
   fileName: string;
   blob?: Blob;
   dataUrl?: string;
+  /** Update field that receives this file's DMS file ID, e.g. mykadFileId (Lea_ex11_19). */
+  field?: string;
 }
 
 export interface LeadSyncResult {
   uploaded: string[];
+  /** DMS file IDs returned by the upload, by field (e.g. { mykadFileId: 3165 }). */
+  fileIds: Record<string, number | string>;
   failed: { fileName: string; message: string }[];
   statusName?: string;
   statusError?: string;
@@ -92,14 +127,18 @@ export interface LeadSyncResult {
   notLinked?: boolean;
 }
 
-/** Attaches the files to the CRM lead, then (unless advance is off) moves the lead to its next status. */
+/**
+ * Attaches the files to the CRM lead, then (unless advance is off) updates the lead with the
+ * fields plus each file's DMS file ID in its field, which maps the document to that field and
+ * moves the lead to its next status.
+ */
 export async function syncToLead(
   leadId: string,
   files: LeadFile[],
   opts: { advance: boolean; fields?: Record<string, unknown> }
 ): Promise<LeadSyncResult> {
-  if (!leadId) return { uploaded: files.map((f) => f.fileName), failed: [], notLinked: true };
-  const out: LeadSyncResult = { uploaded: [], failed: [] };
+  if (!leadId) return { uploaded: files.map((f) => f.fileName), fileIds: {}, failed: [], notLinked: true };
+  const out: LeadSyncResult = { uploaded: [], fileIds: {}, failed: [] };
   for (const f of files) {
     try {
       const source = f.blob ?? (await (await fetch(f.dataUrl!)).blob());
@@ -112,6 +151,7 @@ export async function syncToLead(
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.message || `Upload failed (HTTP ${res.status})`);
       out.uploaded.push(fileName);
+      if (f.field && data.fileId !== undefined && data.fileId !== null && data.fileId !== '') out.fileIds[f.field] = data.fileId;
     } catch (err) {
       out.failed.push({ fileName: f.fileName, message: err instanceof Error ? err.message : String(err) });
     }
@@ -121,7 +161,7 @@ export async function syncToLead(
       const res = await fetch(`${CRM_BASE}/api/crm/lead`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'update', leadId, fields: opts.fields || {} }),
+        body: JSON.stringify({ action: 'update', leadId, fields: { ...(opts.fields || {}), ...out.fileIds } }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.message || `Status update failed (HTTP ${res.status})`);
