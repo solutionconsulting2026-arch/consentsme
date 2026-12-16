@@ -76,14 +76,16 @@ export const PRIMARY_DIRECTOR = {
  * link still opens and works end to end; leadId is then '' and nothing is sent to the CRM.
  */
 export function readLeadLink(search = window.location.search, hash = window.location.hash): LeadLink {
-  const params = new URLSearchParams(search);
-  const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+  // Some CRM email editors turn '&' into ';' around merge fields (?leadid=8411;ref=...), so ';' also separates.
+  const params = new URLSearchParams(search.replace(/;/g, '&'));
+  const hashParams = new URLSearchParams(hash.replace(/^#/, '').replace(/;/g, '&'));
   const get = (re: RegExp) => {
     let value = '';
     for (const source of [params, hashParams]) for (const [k, v] of source) if (re.test(k) && v.trim()) value = v.trim();
     return value;
   };
-  const leadId = get(/^(lea?d?_?id|lead)$/i);
+  // Leading digits only, so a lead ID with junk after it (8411;ref=..., 8411%20) still links.
+  const leadId = get(/^(lea?d?_?id|lead)$/i).match(/^\d+/)?.[0] ?? '';
   const amount = Number(get(/^amount$/i).replace(/[^\d.]/g, ''));
   const tenure = Number(get(/^tenure$/i).replace(/\D/g, ''));
   const share = Number(get(/^(share|sharepct|ownership)$/i).replace(/[^\d.]/g, ''));
@@ -106,7 +108,7 @@ export function readLeadLink(search = window.location.search, hash = window.loca
     productType: /islam/i.test(get(/^(type|concept|producttype)$/i)) ? 'Islamic' : 'Conventional',
     refId:
       get(/^(ref|refid|reference)$/i).slice(0, 24) ||
-      (/^\d+$/.test(leadId) ? `SME${leadId.padStart(10, '0')}` : 'SME0000000000'),
+      (leadId ? `SME${leadId}` : 'SME0000'),
     ssm: get(/^(ssm|regno)$/i).slice(0, 20) || (primary ? PRIMARY_DIRECTOR.ssm : ''),
     sharePct: share > 0 && share <= 100 ? share : primary ? PRIMARY_DIRECTOR.sharePct : undefined,
     appointed: get(/^appointed$/i).slice(0, 10) || (primary ? PRIMARY_DIRECTOR.appointed : ''),

@@ -681,6 +681,11 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
                     ? `Your consent is recorded. ${result.failed.length ? `${result.failed.length} file(s) could not reach the bank yet. ` : ''}${result.statusError ? 'Your RM will complete the update.' : ''}`
                     : `Your consent and eKYC are complete${result.statusName ? ` and your application is now at "${result.statusName}"` : ''}.`}
                 </p>
+                {result.notLinked && (
+                  <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-12 text-warning" data-testid="not-linked">
+                    This link has no CRM lead ID, so nothing was sent to the bank.
+                  </p>
+                )}
               </div>
               <div className="text-left">
                 <AiChecksPanel checks={ai.checks} faceMatch={faceMatch} />
