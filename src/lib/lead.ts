@@ -38,6 +38,18 @@ export interface LeadLink {
   /** Director's role in the company, e.g. "Managing Director". */
   role: string;
   amount?: number;
+  /** Tenure in months. */
+  tenure: number;
+  /** Conventional or Islamic. */
+  productType: string;
+  /** Reference ID the customer received by SMS. */
+  refId: string;
+  /** Company SSM registration number. */
+  ssm: string;
+  /** Owner's shareholding %, pre-fills ownership and voting allocation. */
+  sharePct?: number;
+  /** Date of appointment as director (YYYY-MM-DD), from CTOS. */
+  appointed: string;
   advance: boolean;
 }
 
@@ -54,6 +66,9 @@ export const PRIMARY_DIRECTOR = {
   company: 'MAJU JAYA ENGINEERING SDN. BHD',
   /** Home address as printed on the (fictional) MyKad. */
   address: 'No. 8, Jalan Setia 3/2, Taman Setia, 47400 Petaling Jaya, Selangor',
+  ssm: '201901031904',
+  sharePct: 60,
+  appointed: '2019-03-14',
 };
 
 /**
@@ -70,6 +85,8 @@ export function readLeadLink(search = window.location.search, hash = window.loca
   };
   const leadId = get(/^(lea?d?_?id|lead)$/i);
   const amount = Number(get(/^amount$/i).replace(/[^\d.]/g, ''));
+  const tenure = Number(get(/^tenure$/i).replace(/\D/g, ''));
+  const share = Number(get(/^(share|sharepct|ownership)$/i).replace(/[^\d.]/g, ''));
   const name = get(/^name$/i).slice(0, 80);
   // No name in the link: the consent is for the primary contact director, fully pre-filled.
   const primary = !name || name.toLowerCase() === PRIMARY_DIRECTOR.name.toLowerCase();
@@ -85,6 +102,14 @@ export function readLeadLink(search = window.location.search, hash = window.loca
     product: get(/^(product|facility)$/i).slice(0, 80),
     role: pick(/^role$/i, 40, PRIMARY_DIRECTOR.role),
     amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+    tenure: tenure >= 6 && tenure <= 120 ? tenure : 60,
+    productType: /islam/i.test(get(/^(type|concept|producttype)$/i)) ? 'Islamic' : 'Conventional',
+    refId:
+      get(/^(ref|refid|reference)$/i).slice(0, 24) ||
+      (/^\d+$/.test(leadId) ? `SME${leadId.padStart(10, '0')}` : 'SME0000000000'),
+    ssm: get(/^(ssm|regno)$/i).slice(0, 20) || (primary ? PRIMARY_DIRECTOR.ssm : ''),
+    sharePct: share > 0 && share <= 100 ? share : primary ? PRIMARY_DIRECTOR.sharePct : undefined,
+    appointed: get(/^appointed$/i).slice(0, 10) || (primary ? PRIMARY_DIRECTOR.appointed : ''),
     advance: get(/^advance$/i) !== '0',
   };
 }

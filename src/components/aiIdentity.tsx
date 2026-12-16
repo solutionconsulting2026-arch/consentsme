@@ -164,6 +164,7 @@ export function useAiIdentityChecks(images: IdentityImages, director: { name: st
   const all = [...checks.front, ...checks.selfie];
   return {
     checks: all,
+    bySlot: checks,
     ocr,
     running: all.some((c) => c.state === 'running'),
     warnings: all.filter((c) => c.state === 'warn').length,
