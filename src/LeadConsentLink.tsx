@@ -298,22 +298,6 @@ export function LeadConsentLink({ link }: { link: LeadLink }) {
                   {link.app} · {link.company}
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-bg p-1 text-14 font-medium" role="tablist">
-                <button type="button" role="tab" aria-selected="true" className="rounded-lg bg-surface px-3 py-2 text-primary shadow-sm">
-                  Give Consent
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  className="rounded-lg px-3 py-2 text-muted"
-                  onClick={() =>
-                    setError('Applicants log in to the SME Financing app with their email and password, then open View Summary to give consent.')
-                  }
-                >
-                  Log in as Applicant
-                </button>
-              </div>
               <Field id="l-mobile" label="Mobile Number" hint={knownMobile ? 'Pre-filled from your application.' : undefined}>
                 <input
                   id="l-mobile"
