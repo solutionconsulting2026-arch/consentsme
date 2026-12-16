@@ -43,7 +43,7 @@ Without `name`, the link is for the primary contact director of the demo company
 - **Selfie:** webcam on a computer, front camera with a guided liveness check on a phone.
 - **AI OCR** reads name, MyKad number and address from the MyKad into a "Confirm your details" card, with contact number and email; she can correct any field.
 
-Optional parameters: `name`, `mykad` (full number, checked against the last 4 digits), `mobile`, `email`, `role`, `company`, `amount`, `app` (application name, default "SME Online Financing"), `product` (facility), `tenure` (months, default 60), `type` (`islamic` for Islamic, otherwise Conventional), `ref` (Reference ID sent by SMS, default `SME` + the lead ID padded to 10 digits), `ssm` (company registration no.), `share` (ownership %), `appointed` (date of appointment, YYYY-MM-DD).
+Optional parameters: `name`, `mykad` (full number, checked against the last 4 digits), `mobile`, `email`, `role`, `company`, `amount`, `app` (application name, default "SME Online Financing"), `product` (facility), `tenure` (months, default 60), `type` (`islamic` for Islamic, otherwise Conventional), `ref` (Reference ID sent by SMS, default `SME` + the lead ID, e.g. SME8411), `ssm` (company registration no.), `share` (ownership %), `appointed` (date of appointment, YYYY-MM-DD).
 
 Screens follow the customer app: Login (mobile, Reference ID, last 4 of MyKad) → OTP → Pending consent → Application details (approve / decline) → Give Consent (1 MyKad upload, 2 facial recognition, 3 business owner details, 4 ownership & source of income) → T&C acknowledgement → Submit.
 `advance=0` attaches the files to the lead without the update call (the update is what maps the fields and moves the status).
