@@ -314,7 +314,7 @@ async function syncLead(app: TrackedApplication, name: string, images: IdentityI
     .filter((d) => d.consentRequired)
     .every((d) => d.consent?.status === 'CONSENTED' || d.consent?.status === 'MANUAL');
   const base = name.trim().replace(/[^A-Za-z0-9]+/g, '_') || 'Director';
-  const label = { front: 'MyKad_Front', back: 'MyKad_Back', selfie: 'Selfie' } as const;
+  const label = { front: 'MyKad', selfie: 'Selfie' } as const;
   const docs: CrmDocument[] = (Object.keys(label) as (keyof typeof label)[]).flatMap((k) => {
     const img = images[k];
     if (!img?.dataUrl) return [];

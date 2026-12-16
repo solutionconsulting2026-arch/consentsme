@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Camera, CheckCircle2, CreditCard, RotateCcw, ScanFace, Sparkles } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Camera, CheckCircle2, CreditCard, RotateCcw, ScanFace, Sparkles, Upload } from 'lucide-react';
 import { Button } from '../components/Button';
 import { CameraCapture } from './CameraCapture';
 
@@ -42,18 +42,25 @@ function sampleImage(label: string, name: string) {
   return `data:image/svg+xml;base64,${btoa(svg)}`;
 }
 
-export type SlotKey = 'front' | 'back' | 'selfie';
+export type SlotKey = 'front' | 'selfie';
 export type IdentityImages = Partial<Record<SlotKey, { fileName: string; dataUrl?: string }>>;
 
-const SLOTS: { key: SlotKey; label: string; hint: string }[] = [
-  { key: 'front', label: 'MyKad front', hint: 'Rear camera' },
-  { key: 'back', label: 'MyKad back', hint: 'Turn the card over' },
-  { key: 'selfie', label: 'Selfie (liveness)', hint: 'Look, blink, smile' },
+/** Phone or tablet (touch, coarse pointer): camera for both. Computer: upload MyKad, webcam selfie. */
+export const isTouchDevice = () =>
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+
+const SLOTS: { key: SlotKey; label: string; hint: string; webHint: string }[] = [
+  { key: 'front', label: 'MyKad', hint: 'Front of the card · rear camera', webHint: 'Front of the card · photo or scan (JPG, PNG)' },
+  { key: 'selfie', label: 'Selfie (liveness)', hint: 'Look, blink, smile', webHint: 'Webcam · look, blink, smile' },
 ];
 
 export const identityComplete = (images: IdentityImages) => SLOTS.every((s) => images[s.key]?.fileName);
 
-/** MyKad front, back and selfie, captured with the phone camera. */
+/**
+ * MyKad (front) and selfie. On a phone both use the camera; on a computer the MyKad is
+ * uploaded as a file and the selfie is taken with the webcam.
+ */
 export function IdentityCapture({
   name,
   images,
@@ -68,8 +75,7 @@ export function IdentityCapture({
   const fillSample = () => {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
     onChange({
-      front: { fileName: `${slug}_mykad_front.jpg`, dataUrl: sampleImage('MYKAD FRONT', name) },
-      back: { fileName: `${slug}_mykad_back.jpg`, dataUrl: sampleImage('MYKAD BACK', name) },
+      front: { fileName: `${slug}_mykad.jpg`, dataUrl: sampleImage('MYKAD', name) },
       selfie: { fileName: `${slug}_selfie.jpg`, dataUrl: sampleImage('SELFIE', name) },
     });
   };
@@ -79,13 +85,23 @@ export function IdentityCapture({
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'owner';
   const openSlot = SLOTS.find((s) => s.key === open);
   const done = SLOTS.filter((s) => images[s.key]?.fileName).length;
+  const [touch] = useState(isTouchDevice);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const extOf = (dataUrl: string) => {
+    const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
+    return mime === 'image/png' ? 'png' : mime === 'image/svg+xml' ? 'svg' : mime === 'image/webp' ? 'webp' : mime === 'application/pdf' ? 'pdf' : 'jpg';
+  };
+  const choose = (key: SlotKey) => {
+    if (key === 'front' && !touch) fileRef.current?.click();
+    else setOpen(key);
+  };
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-14 font-medium text-ink">Identity verification</p>
-          <p className="text-12 text-muted">{done} of 3 photos · takes about a minute</p>
+          <p className="text-12 text-muted">{done} of {SLOTS.length} · takes about a minute</p>
         </div>
         {DEMO_MODE && !complete && (
           <Button variant="secondary" size="sm" onClick={fillSample}>
@@ -102,7 +118,7 @@ export function IdentityCapture({
             <li key={slot.key}>
               <button
                 type="button"
-                onClick={() => setOpen(slot.key)}
+                onClick={() => choose(slot.key)}
                 aria-label={`${img?.fileName ? 'Retake' : 'Take'} ${slot.label} for ${name}`}
                 className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors min-h-[72px] ${
                   img?.fileName ? 'border-success/40 bg-success/5' : 'border-line bg-surface hover:border-primary'
@@ -131,7 +147,7 @@ export function IdentityCapture({
                         <span className="text-success">Captured</span>
                       </>
                     ) : (
-                      slot.hint
+                      touch ? slot.hint : slot.webHint
                     )}
                   </span>
                 </span>
@@ -146,9 +162,15 @@ export function IdentityCapture({
                       <span className="hidden sm:inline">Retake</span>
                     </>
                   ) : (
-                    <>
-                      <Camera className="h-4 w-4" aria-hidden="true" /> {slot.key === 'selfie' ? 'Start' : 'Scan'}
-                    </>
+                    slot.key === 'front' && !touch ? (
+                      <>
+                        <Upload className="h-4 w-4" aria-hidden="true" /> Upload
+                      </>
+                    ) : (
+                      <>
+                        <Camera className="h-4 w-4" aria-hidden="true" /> {slot.key === 'selfie' ? (touch ? 'Start' : 'Open webcam') : 'Scan'}
+                      </>
+                    )
                   )}
                 </span>
               </button>
@@ -156,16 +178,37 @@ export function IdentityCapture({
           );
         })}
       </ol>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-label={`Upload MyKad for ${name}`}
+        data-testid="mykad-upload"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const dataUrl = await readFile(file);
+          if (dataUrl) set('front', { fileName: `${slug}_mykad.${extOf(dataUrl)}`, dataUrl });
+        }}
+      />
+      {!touch && !images.front?.fileName && (
+        <p className="text-12 text-muted">
+          No scan to hand?{' '}
+          <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => setOpen('front')}>
+            Hold your MyKad up to the webcam
+          </button>
+        </p>
+      )}
       {openSlot && (
         <CameraCapture
           mode={openSlot.key === 'selfie' ? 'selfie' : 'card'}
           title={openSlot.label}
           onClose={() => setOpen(null)}
           onCapture={(dataUrl) => {
-            const suffix = openSlot.key === 'selfie' ? 'selfie' : `mykad_${openSlot.key}`;
-            const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
-            const ext = mime === 'image/png' ? 'png' : mime === 'image/svg+xml' ? 'svg' : mime === 'image/webp' ? 'webp' : 'jpg';
-            set(openSlot.key, { fileName: `${slug}_${suffix}.${ext}`, dataUrl });
+            const suffix = openSlot.key === 'selfie' ? 'selfie' : 'mykad';
+            set(openSlot.key, { fileName: `${slug}_${suffix}.${extOf(dataUrl)}`, dataUrl });
             setOpen(null);
           }}
         />

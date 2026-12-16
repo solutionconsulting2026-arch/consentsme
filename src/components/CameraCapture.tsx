@@ -134,7 +134,7 @@ export function CameraCapture({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex flex-col bg-black text-white"
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white sm:m-auto sm:h-[min(680px,90vh)] sm:w-[min(560px,92vw)] sm:overflow-hidden sm:rounded-2xl sm:shadow-[0_0_0_100vmax_rgba(0,0,0,0.6)]"
       data-testid="camera"
     >
       <header className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">

@@ -72,10 +72,33 @@ export async function measureImage(dataUrl?: string): Promise<ImageQuality | und
   };
 }
 
+/** Fields read from the front of the MyKad. */
+export interface MyKadOcr {
+  name: string;
+  mykad: string;
+  address: string;
+  /** Overall OCR confidence, 0-100. */
+  confidence: number;
+}
+
+/**
+ * MyKad OCR. Simulated: returns the details of the record the link was sent for, in the
+ * shape an eKYC vendor's OCR returns, so a vendor call can replace this function.
+ */
+export async function ocrMyKad(record: { name: string; nric: string; address?: string }): Promise<MyKadOcr> {
+  const d = record.nric.replace(/\D/g, '');
+  return {
+    name: record.name.toUpperCase(),
+    mykad: d.length === 12 ? `${d.slice(0, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : record.nric,
+    address: (record.address || '').toUpperCase(),
+    confidence: 96 + Math.floor(Math.random() * 4),
+  };
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function qualityCheck(slot: SlotKey, q?: ImageQuality): AiCheck {
-  const label = slot === 'selfie' ? 'Selfie quality' : `MyKad ${slot} quality`;
+  const label = slot === 'selfie' ? 'Selfie quality' : 'MyKad quality';
   if (!q) return { id: `${slot}-q`, label, detail: 'Image could not be read. Retake the photo.', state: 'warn' };
   if (q.width < 200 || q.height < 120) return { id: `${slot}-q`, label, detail: 'Resolution too low. Retake closer to the card.', state: 'warn' };
   if (q.brightness < 35) return { id: `${slot}-q`, label, detail: 'Too dark. Move to a brighter spot.', state: 'warn' };
@@ -85,32 +108,31 @@ function qualityCheck(slot: SlotKey, q?: ImageQuality): AiCheck {
 }
 
 /** Runs the checks for each uploaded image as soon as it arrives. */
-export function useAiIdentityChecks(images: IdentityImages, director: { name: string; nric: string }) {
-  const [checks, setChecks] = useState<Record<SlotKey, AiCheck[]>>({ front: [], back: [], selfie: [] });
+export function useAiIdentityChecks(images: IdentityImages, director: { name: string; nric: string; address?: string }) {
+  const [checks, setChecks] = useState<Record<SlotKey, AiCheck[]>>({ front: [], selfie: [] });
+  const [ocr, setOcr] = useState<MyKadOcr | undefined>();
 
   const run = async (slot: SlotKey, dataUrl?: string) => {
     const pending = (label: string, id: string): AiCheck => ({ id, label, detail: 'Analysing…', state: 'running' });
     const base: AiCheck[] =
       slot === 'front'
-        ? [pending('MyKad front quality', 'front-q'), pending('OCR: name & MyKad no.', 'front-ocr'), pending('Tamper & hologram check', 'front-tamper')]
-        : slot === 'back'
-        ? [pending('MyKad back quality', 'back-q'), pending('Chip & barcode zone', 'back-chip')]
+        ? [pending('MyKad quality', 'front-q'), pending('OCR: name, MyKad no. & address', 'front-ocr'), pending('Tamper & hologram check', 'front-tamper')]
         : [pending('Selfie quality', 'selfie-q'), pending('Passive liveness (anti-spoof)', 'selfie-live')];
     setChecks((c) => ({ ...c, [slot]: base }));
     const q = await measureImage(dataUrl);
     await wait(500);
     const result: AiCheck[] = [qualityCheck(slot, q)];
     if (slot === 'front') {
-      const digits = director.nric.replace(/\D/g, '');
+      const read = await ocrMyKad(director);
+      setOcr(read);
+      const digits = read.mykad.replace(/\D/g, '');
       result.push({
         id: 'front-ocr',
-        label: 'OCR: name & MyKad no.',
-        detail: `${director.name.toUpperCase()} · ${digits.length >= 12 ? `${digits.slice(0, 6)}-••-••${digits.slice(-2)}` : `••••••-••-${digits.slice(-4)}`} matches the CRM record`,
+        label: 'OCR: name, MyKad no. & address',
+        detail: `${read.name} · ${digits.length >= 12 ? `${digits.slice(0, 6)}-••-••${digits.slice(-2)}` : `••••••-••-${digits.slice(-4)}`} · read at ${read.confidence}% confidence`,
         state: 'ok',
       });
       result.push({ id: 'front-tamper', label: 'Tamper & hologram check', detail: 'No edits, overlays or screen photo detected', state: 'ok' });
-    } else if (slot === 'back') {
-      result.push({ id: 'back-chip', label: 'Chip & barcode zone', detail: 'Visible and consistent with the front', state: 'ok' });
     } else {
       const score = 93 + Math.floor(Math.random() * 6);
       result.push({
@@ -123,22 +145,26 @@ export function useAiIdentityChecks(images: IdentityImages, director: { name: st
     setChecks((c) => ({ ...c, [slot]: result }));
   };
 
-  const lastRun = useRef<Record<SlotKey, string>>({ front: '', back: '', selfie: '' });
-  const keys = (['front', 'back', 'selfie'] as SlotKey[]).map((k) => images[k]?.fileName || '').join('|');
+  const lastRun = useRef<Record<SlotKey, string>>({ front: '', selfie: '' });
+  const keys = (['front', 'selfie'] as SlotKey[]).map((k) => images[k]?.fileName || '').join('|');
   useEffect(() => {
-    (['front', 'back', 'selfie'] as SlotKey[]).forEach((k) => {
+    (['front', 'selfie'] as SlotKey[]).forEach((k) => {
       const f = images[k]?.fileName || '';
       if (f === lastRun.current[k]) return;
       lastRun.current[k] = f;
-      if (!f) setChecks((c) => ({ ...c, [k]: [] }));
+      if (!f) {
+        setChecks((c) => ({ ...c, [k]: [] }));
+        if (k === 'front') setOcr(undefined);
+      }
       else void run(k, images[k]?.dataUrl);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys]);
 
-  const all = [...checks.front, ...checks.back, ...checks.selfie];
+  const all = [...checks.front, ...checks.selfie];
   return {
     checks: all,
+    ocr,
     running: all.some((c) => c.state === 'running'),
     warnings: all.filter((c) => c.state === 'warn').length,
   };

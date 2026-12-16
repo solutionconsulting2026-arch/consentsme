@@ -37,7 +37,28 @@ Like the site visit app, this app opens straight from the CRM with the lead ID i
 https://consentsme.vercel.app/?leadid=<LeadId>
 ```
 
-The owner verifies with the **last 4 digits of their MyKad and their mobile number**, then an OTP. When the link carries `mykad` and `mobile`, the entries must match them. Optional parameters: `name`, `mykad` (full number, checked against the last 4 digits), `mobile`, `company`, `amount`.
-`advance=0` attaches the files to the lead without moving its status (use it when several business owners each get a link and only the last should move the lead on).
+Without `name`, the link is for the primary contact director of the demo company, **Siti Binti Kassim** (Managing Director), with her name and mobile number pre-filled. She confirms with the **last 4 digits of her MyKad** and an OTP, then:
+
+- **MyKad (one photo, front):** uploaded as a file on a computer, scanned with the camera on a phone.
+- **Selfie:** webcam on a computer, front camera with a guided liveness check on a phone.
+- **AI OCR** reads name, MyKad number and address from the MyKad into a "Confirm your details" card, with contact number and email; she can correct any field.
+
+Optional parameters: `name`, `mykad` (full number, checked against the last 4 digits), `mobile`, `email`, `role`, `company`, `amount`, `app` (application name, default "SME Online Financing"), `product` (facility).
+`advance=0` attaches the files to the lead without the update call (the update is what maps the fields and moves the status).
+
+### CRM mapping
+
+MyKad and selfie are uploaded to the DMS first (`/api/v1/document/6/{leadId}`); each upload returns a file ID. One update then sends:
+
+| Value | CRM field |
+|---|---|
+| Director name (OCR) | `Lea_ex7_2` |
+| MyKad number (OCR) | `Lea_ex9_186` |
+| Address (OCR) | `Address` |
+| eKYC status (`Completed`) | `Lea_ex7_81` |
+| Contact number | `Lea_ex3_54` |
+| Email | `SecondaryEmail` |
+| MyKad file ID | `Lea_ex11_19` |
+| Selfie file ID | `Lea_ex11_22` |
 
 Files are attached to the lead (CRMNEXT document API) and the lead moves to its next status. CRM calls go through the main SME Financing app's `/api/crm` proxy, which holds the CRM credentials and accepts browser calls only from this app's domain. No CRM credentials are kept in this repository or this Vercel project.
