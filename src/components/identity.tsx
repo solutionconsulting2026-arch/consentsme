@@ -55,7 +55,8 @@ const SLOTS: { key: SlotKey; label: string; hint: string; webHint: string }[] = 
   { key: 'selfie', label: 'Selfie (liveness)', hint: 'Look, blink, smile', webHint: 'Webcam · look, blink, smile' },
 ];
 
-export const identityComplete = (images: IdentityImages) => SLOTS.every((s) => images[s.key]?.fileName);
+export const identityComplete = (images: IdentityImages, only?: SlotKey[]) =>
+  SLOTS.filter((s) => !only || only.includes(s.key)).every((s) => images[s.key]?.fileName);
 
 /**
  * MyKad (front) and selfie. On a phone both use the camera; on a computer the MyKad is
@@ -65,26 +66,31 @@ export function IdentityCapture({
   name,
   images,
   onChange,
+  only,
 }: {
   name: string;
   images: IdentityImages;
   onChange: (next: IdentityImages) => void;
+  /** Show only these slots (e.g. ['front'] for the MyKad step, ['selfie'] for facial recognition). */
+  only?: SlotKey[];
 }) {
+  const slots = SLOTS.filter((s) => !only || only.includes(s.key));
   const set = (key: SlotKey, value?: { fileName: string; dataUrl?: string }) => onChange({ ...images, [key]: value });
 
   const fillSample = () => {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    onChange({
+    const sample: IdentityImages = {
       front: { fileName: `${slug}_mykad.jpg`, dataUrl: sampleImage('MYKAD', name) },
       selfie: { fileName: `${slug}_selfie.jpg`, dataUrl: sampleImage('SELFIE', name) },
-    });
+    };
+    onChange({ ...images, ...Object.fromEntries(slots.map((s) => [s.key, sample[s.key]])) });
   };
 
-  const complete = identityComplete(images);
+  const complete = identityComplete(images, only);
   const [open, setOpen] = useState<SlotKey | null>(null);
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'owner';
   const openSlot = SLOTS.find((s) => s.key === open);
-  const done = SLOTS.filter((s) => images[s.key]?.fileName).length;
+  const done = slots.filter((s) => images[s.key]?.fileName).length;
   const [touch] = useState(isTouchDevice);
   const fileRef = useRef<HTMLInputElement>(null);
   const extOf = (dataUrl: string) => {
@@ -100,18 +106,18 @@ export function IdentityCapture({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-14 font-medium text-ink">Identity verification</p>
-          <p className="text-12 text-muted">{done} of {SLOTS.length} · takes about a minute</p>
+          <p className="text-14 font-medium text-ink">{slots.length === 1 ? slots[0].label.replace(' (liveness)', '') : 'Identity verification'}</p>
+          <p className="text-12 text-muted">{done} of {slots.length}{slots.length > 1 ? ' · takes about a minute' : ''}</p>
         </div>
         {DEMO_MODE && !complete && (
           <Button variant="secondary" size="sm" onClick={fillSample}>
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Use sample MyKad &amp; selfie
+            {slots.length === 1 ? `Use sample ${slots[0].key === 'front' ? 'MyKad' : 'selfie'}` : 'Use sample MyKad & selfie'}
           </Button>
         )}
       </div>
       <ol className="space-y-2.5">
-        {SLOTS.map((slot, i) => {
+        {slots.map((slot, i) => {
           const img = images[slot.key];
           const Icon = slot.key === 'selfie' ? ScanFace : CreditCard;
           return (
@@ -137,7 +143,7 @@ export function IdentityCapture({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-14 font-semibold text-ink">
-                    {i + 1}. {slot.label.replace(' (liveness)', '')}
+                    {slots.length > 1 ? `${i + 1}. ` : ''}{slot.label.replace(' (liveness)', '')}
                     <span className="text-danger" aria-hidden="true">&nbsp;*</span>
                   </span>
                   <span className="flex items-center gap-1 truncate text-12 text-muted">
@@ -193,7 +199,7 @@ export function IdentityCapture({
           if (dataUrl) set('front', { fileName: `${slug}_mykad.${extOf(dataUrl)}`, dataUrl });
         }}
       />
-      {!touch && !images.front?.fileName && (
+      {!touch && slots.some((s) => s.key === 'front') && !images.front?.fileName && (
         <p className="text-12 text-muted">
           No scan to hand?{' '}
           <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => setOpen('front')}>
